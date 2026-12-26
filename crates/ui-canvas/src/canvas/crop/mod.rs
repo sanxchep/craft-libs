@@ -838,7 +838,11 @@ impl Component for CropOverlay<'_> {
                             (*anchor, drag.draw_start_lines) = self.rules(&cx.env).snap_draw_start(*anchor, press_mods);
                             *cur = *anchor;
                         }
-                        self.step(cx, &space, &mut drag, pos, press.moved(), mods);
+                        // Geometry comes from move events, never the position a jump release or a held press
+                        // reports: an ordinary press with no move steps at its origin, and only a taken-over
+                        // press, which saw no move here, steps at the position it was handed over at.
+                        let at = press.last_move().unwrap_or(if start.handed { pos } else { start.origin });
+                        self.step(cx, &space, &mut drag, at, press.moved(), mods);
                         live.drag = Some(drag);
                     }
                 }
@@ -866,7 +870,11 @@ impl Component for CropOverlay<'_> {
                     if !click && let Some(mut drag) = live.drag.take() {
                         // Judged by where the drag moved, not where the button came up: moves batched into the
                         // release pass count, and a release that jumps far with no move before it does not turn a
-                        // within-slop drag into a drawn frame.
+                        // within-slop drag into a drawn frame. Those batched moves got no Drag step, so step the
+                        // pending frame to the last move first; the release position itself never steps it.
+                        if let Some(at) = press.last_move().filter(|at| *at != drag.pointer) {
+                            self.step(cx, &space, &mut drag, at, press.moved(), mods);
+                        }
                         drag.left_slop |= press.moved() > cx.style.slop.max(DRAG_SLOP);
                         self.finish(cx, &space, drag);
                     }

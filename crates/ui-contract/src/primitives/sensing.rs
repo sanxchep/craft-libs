@@ -278,6 +278,8 @@ pub(crate) struct Outcome {
     pub dragging: bool,
     /// The farthest the press moved from where it went down, by move events only ([`PressState::moved`]).
     pub moved: f32,
+    /// Where the press's last move event took the pointer ([`PressState::last_move`]), in screen space.
+    pub last_move: Option<Pos2>,
     /// The press winner released as a click this pass.
     pub activated: Option<Hit>,
     /// The target of a secondary press made beside the open press that came up this pass, and where
@@ -1371,6 +1373,7 @@ fn outcome_in(ctx: &Context, read: &PassRead, arena: ArenaId, layer: Layer, enab
         let open = machine.target();
         let dragging = step.dragging;
         let moved = step.moved;
+        let last_move = step.last_move;
         state.machine = machine;
         // While a press is open only its target hovers, and only while the pointer is over it or dragging.
         let hover = match open {
@@ -1388,6 +1391,7 @@ fn outcome_in(ctx: &Context, read: &PassRead, arena: ArenaId, layer: Layer, enab
             phase: step.phase,
             dragging,
             moved,
+            last_move,
             activated: step.activated,
             aside,
             xf,
@@ -1642,6 +1646,15 @@ fn moved_in(outcome: &Outcome, won: Option<Hit>) -> f32 {
     }
 }
 
+/// The press's last move position in the winner's space, as its phase positions are mapped there.
+fn last_move_in(outcome: &Outcome, won: Option<Hit>) -> Option<Pos2> {
+    match (outcome.xf, won, outcome.last_move) {
+        (Some(map), Some(target), Some(at)) if target.local => Some(map.to_layer(at)),
+        (_, Some(_), at) => at,
+        _ => None,
+    }
+}
+
 /// One part's press: the phase when it is the press winner, `Hover` when it is the topmost shape under the pointer,
 /// else idle. A part not in `known` reads idle. `known` is searched only for a part that a hit of the pass names, so
 /// an owner with many parts reads them in time linear in their count.
@@ -1668,7 +1681,14 @@ fn part_press_in(
     let context = aside_at(outcome, mine);
     let dragged = won.is_some() && outcome.dragging && !matches!(phase, PressPhase::Release { .. });
     let moved = if won.is_some() { moved_in(outcome, won) } else { 0.0 };
-    let press = PressState::new(phase).mods(mods).sample(sample).captured(captured).context(context).with_dragged(dragged).with_moved(moved);
+    let press = PressState::new(phase)
+        .mods(mods)
+        .sample(sample)
+        .captured(captured)
+        .context(context)
+        .with_dragged(dragged)
+        .with_moved(moved)
+        .with_last_move(last_move_in(outcome, won));
     PartPress { press, hovered, hover_pos }
 }
 
@@ -1693,7 +1713,14 @@ fn shape_press_in(outcome: &Outcome, mods: Mods, sample: Option<PointerSample>, 
     let context = aside_at(outcome, |hit| hit.owner == owner && hit.part.is_none());
     let dragged = won.is_some() && outcome.dragging && !matches!(phase, PressPhase::Release { .. });
     let moved = if won.is_some() { moved_in(outcome, won) } else { 0.0 };
-    PressState::new(phase).mods(mods).sample(sample).captured(captured).context(context).with_dragged(dragged).with_moved(moved)
+    PressState::new(phase)
+        .mods(mods)
+        .sample(sample)
+        .captured(captured)
+        .context(context)
+        .with_dragged(dragged)
+        .with_moved(moved)
+        .with_last_move(last_move_in(outcome, won))
 }
 
 /// The cursor a hovered part of `decls` declares, if any: the sensing core's request for the cursor service.

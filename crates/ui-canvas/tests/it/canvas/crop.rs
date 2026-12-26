@@ -938,6 +938,88 @@ fn a_release_jump_with_no_move_straightens_nothing() {
     assert_eq!(rig.seen.borrow().straightened, None, "a release jump with no move straightens nothing");
 }
 
+// A press held past the click time whose button comes up far away with no move event moved nothing: its
+// DragStart reports the far pass position, but geometry comes from move events only, so a held resize keeps
+// the frame and a held Straighten press straightens nothing. (A taken-over press is the one exception: it
+// saw no moves here, so its start position stands; that is covered at press level, as the crop rig has no
+// control to hand a press to the overlay.)
+#[trial]
+fn a_held_press_released_far_with_no_move_resizes_and_straightens_nothing() {
+    let mut rig = Rig::upright();
+    let corner = rig.at(300.0, 220.0);
+    rig.press(corner);
+    rig.frames.advance(1.0);
+    rig.release(corner + Vec2::new(60.0, 40.0));
+    assert_eq!(rig.rect(), RECT, "a held corner press released far with no move resizes nothing");
+    let mut setup = Setup::new();
+    setup.straighten = true;
+    let mut rig = Rig::new(CropBox::upright(RECT), setup);
+    let at = rig.at(150.0, 120.0);
+    rig.press(at);
+    rig.frames.advance(1.0);
+    rig.release(at + Vec2::new(80.0, 20.0));
+    assert_eq!(rig.seen.borrow().straightened, None, "a held Straighten press released far with no move straightens nothing");
+}
+
+// Moves batched into the release pass get no Drag step, but they are the drag's last geometry: a slow press
+// whose first move past slop arrives with its release draws that frame (and straightens), and the frame ends
+// at the last move, never at a release that jumped past it.
+#[trial]
+fn a_move_batched_into_the_release_pass_draws_and_straightens() {
+    let mut setup = Setup::new();
+    setup.hidden = true;
+    let mut rig = Rig::new(CropBox::upright(RECT), setup);
+    let at = rig.at(150.0, 100.0);
+    rig.press(at);
+    rig.frames.advance(1.0);
+    rig.frame(Vec::new());
+    let end = at + Vec2::new(80.0, 60.0);
+    rig.frame(vec![pointer::moved(end), pointer::release(end)]);
+    rig.frame(Vec::new());
+    assert!(rig.rect().width() > 40.0 && rig.rect().height() > 40.0, "the release-pass move draws: {:?}", rig.rect());
+    assert!(rig.events().contains(&"commit"), "and commits: {:?}", rig.events());
+    // The release jumps past the last move: the frame still ends at the move.
+    let mut setup = Setup::new();
+    setup.hidden = true;
+    let mut rig = Rig::new(CropBox::upright(RECT), setup);
+    let at = rig.at(150.0, 100.0);
+    rig.press(at);
+    rig.frames.advance(1.0);
+    rig.frame(Vec::new());
+    rig.frame(vec![pointer::moved(end), pointer::release(at + Vec2::new(160.0, 120.0))]);
+    rig.frame(Vec::new());
+    assert!(rig.rect().width() > 40.0 && rig.rect().width() < 120.0, "the frame ends at the last move: {:?}", rig.rect());
+    // Straighten armed, the same batching.
+    let mut setup = Setup::new();
+    setup.straighten = true;
+    let mut rig = Rig::new(CropBox::upright(RECT), setup);
+    let at = rig.at(150.0, 120.0);
+    rig.press(at);
+    rig.frames.advance(1.0);
+    rig.frame(Vec::new());
+    let end = at + Vec2::new(80.0, 20.0);
+    rig.frame(vec![pointer::moved(end), pointer::release(end)]);
+    rig.frame(Vec::new());
+    assert!(rig.seen.borrow().straightened.is_some(), "the release-pass move straightens");
+}
+
+// A drag already past slop whose last move arrives with its release commits that final frame, not the
+// geometry of the pass before it.
+#[trial]
+fn a_move_batched_into_the_release_pass_commits_the_final_frame() {
+    let mut setup = Setup::new();
+    setup.hidden = true;
+    let mut rig = Rig::new(CropBox::upright(RECT), setup);
+    let at = rig.at(150.0, 100.0);
+    rig.press(at);
+    rig.move_to(at + Vec2::new(40.0, 30.0));
+    let end = at + Vec2::new(80.0, 60.0);
+    rig.frame(vec![pointer::moved(end), pointer::release(end)]);
+    rig.frame(Vec::new());
+    assert!(rig.rect().width() > 60.0 && rig.rect().height() > 45.0, "the final frame, not the stale one: {:?}", rig.rect());
+    assert!(rig.events().contains(&"commit"), "and it commits: {:?}", rig.events());
+}
+
 #[trial]
 fn a_default_turn_keeps_the_frame_inside_the_turned_image() {
     let image = Rect::new(0.0, 0.0, 400.0, 300.0);
